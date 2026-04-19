@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Air Writing Final</title>
+  <style>
+    body { margin:0; overflow:hidden; }
+
+    video, canvas {
+      position:absolute;
+      top:0; left:0;
+      width:100vw; height:100vh;
+    }
+
+    video { transform: scaleX(-1); }
+  </style>
+</head>
+<body>
+
+<video id="video" autoplay playsinline></video>
+<canvas id="canvas"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js"></script>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+// ✨ drawing style
+ctx.strokeStyle = "lime";
+ctx.lineWidth = 8;
+ctx.lineCap = "round";
+ctx.shadowBlur = 20;
+ctx.shadowColor = "lime";
+
+let prevX = null, prevY = null;
+let smoothX = null, smoothY = null;
+let wasDrawing = false;
+
+// ✨ pinch detect (thumb + index)
+function isPinch(lm) {
+  const dx = lm[8].x - lm[4].x;
+  const dy = lm[8].y - lm[4].y;
+  return Math.sqrt(dx*dx + dy*dy) < 0.04;
+}
+
+// MediaPipe setup
+const hands = new Hands({
+  locateFile: (file) =>
+    `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${file}`
+});
+
+hands.setOptions({
+  maxNumHands: 1,
+  modelComplexity: 1,
+  minDetectionConfidence: 0.7,
+  minTrackingConfidence: 0.7
+});
+
+hands.onResults((results) => {
+
+  if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+    prevX = prevY = smoothX = smoothY = null;
+    wasDrawing = false;
+    return;
+  }
+
+  const lm = results.multiHandLandmarks[0];
+
+  let x = lm[8].x * canvas.width;
+  let y = lm[8].y * canvas.height;
+
+  // mirror fix
+  x = canvas.width - x;
+
+  // ✨ smoothing
+  if (smoothX === null) {
+    smoothX = x;
+    smoothY = y;
+  } else {
+    smoothX = smoothX * 0.8 + x * 0.2;
+    smoothY = smoothY * 0.8 + y * 0.2;
+  }
+
+  const drawing = isPinch(lm);
+
+  // ✋ pen lift
+  if (!drawing) {
+    prevX = null;
+    prevY = null;
+    wasDrawing = false;
+    return;
+  }
+
+  // ✍️ start new stroke
+  if (!wasDrawing) {
+    prevX = smoothX;
+    prevY = smoothY;
+    wasDrawing = true;
+    return;
+  }
+
+  const dx = smoothX - prevX;
+  const dy = smoothY - prevY;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+
+  // 🚫 avoid long jumps
+  if (dist > 2 && dist < 50) {
+    ctx.beginPath();
+    ctx.moveTo(prevX, prevY);
+    ctx.lineTo(smoothX, smoothY);
+    ctx.stroke();
+  }
+
+  prevX = smoothX;
+  prevY = smoothY;
+});
+
+// camera start
+const camera = new Camera(video, {
+  onFrame: async () => {
+    await hands.send({ image: video });
+  },
+  width: 640,
+  height: 480
+});
+
+camera.start();
+
+// 🧹 clear screen
+window.addEventListener("dblclick", () => {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+});
+
+// resize fix
+window.addEventListener("resize", () => {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+});
+</script>
+
+</body>
+</html>
